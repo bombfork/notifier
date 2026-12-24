@@ -134,3 +134,47 @@ jobs:
             echo "::error::a dry run reported channels as sent: ${SENT}"
             exit 1
           fi
+
+  # Runs action.yml as it is in this commit, with the binary of the latest
+  # release: a change to the action is exercised before it is released,
+  # which the job above cannot do. Placeholder credentials, as above.
+  local-action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Find the latest release
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tag=$(gh release view --repo "${GITHUB_REPOSITORY}" --json tagName --jq .tagName)" >> "${GITHUB_OUTPUT}"
+      - name: Validate only
+        uses: ./
+        with:
+          version: ${{ steps.latest.outputs.tag }}
+          channels: discord
+          discord-webhook-url: https://discord.com/api/webhooks/1/placeholder
+          validate-only: true
+      - name: Note the binary the first use installed
+        id: first
+        env:
+          TAG: ${{ steps.latest.outputs.tag }}
+        run: echo "inode=$(stat -c %i "${RUNNER_TOOL_CACHE}/notifier/${TAG}/notifier")" >> "${GITHUB_OUTPUT}"
+      - name: Dry run
+        uses: ./
+        with:
+          version: ${{ steps.latest.outputs.tag }}
+          channels: discord
+          discord-webhook-url: https://discord.com/api/webhooks/1/placeholder
+          title: Dry run in ${{ github.repository }}
+          dry-run: true
+      - name: Check that the second use took the binary of the first
+        env:
+          TAG: ${{ steps.latest.outputs.tag }}
+          FIRST: ${{ steps.first.outputs.inode }}
+        run: |
+          second=$(stat -c %i "${RUNNER_TOOL_CACHE}/notifier/${TAG}/notifier")
+          if [[ "${second}" != "${FIRST}" ]]; then
+            echo "::error::the binary was installed again by the second use of the action"
+            exit 1
+          fi
