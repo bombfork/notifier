@@ -143,11 +143,26 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # The newest release whose archive for this runner is uploaded, not the
+      # newest release: when a release is published, this job starts on the
+      # same push as the run that publishes it, and would find a release
+      # that has no archive yet.
       - name: Find the latest release
         id: latest
         env:
           GH_TOKEN: ${{ github.token }}
-        run: echo "tag=$(gh release view --repo "${GITHUB_REPOSITORY}" --json tagName --jq .tagName)" >> "${GITHUB_OUTPUT}"
+          ARCHIVE: notifier_linux_amd64.tar.gz
+        run: |
+          tag=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --jq '
+            first(.[]
+              | select(.draft | not)
+              | select(any(.assets[]; .name == env.ARCHIVE and .state == "uploaded")))
+            | .tag_name')
+          if [[ -z "${tag}" ]]; then
+            echo "::error::no release of ${GITHUB_REPOSITORY} has ${ARCHIVE}"
+            exit 1
+          fi
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
       - name: Validate only
         uses: ./
         with:
