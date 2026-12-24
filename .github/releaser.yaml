@@ -1,0 +1,33 @@
+adapter:
+    type: go
+    build:
+        command: ./scripts/package.sh
+        artifacts:
+            - dist/notifier_*.tar.gz
+            - dist/checksums.txt
+        targets:
+            - os: linux
+              arch: amd64
+            - os: linux
+              arch: arm64
+            - os: darwin
+              arch: amd64
+            - os: darwin
+              arch: arm64
+            - os: windows
+              arch: amd64
+    version:
+        locations:
+            - path: internal/cli/root.go
+              regex: ^var Version = "(.*)"$
+commit:
+    conventions:
+        deps: patch
+release:
+    default_branch: main
+    auth:
+        mode: github_app
+        app:
+            app_id_var: MAINTENANCE_APP_ID
+            installation_id_var: MAINTENANCE_APP_INST_ID
+            private_key_secret: MAINTENANCE_APP_PEM
