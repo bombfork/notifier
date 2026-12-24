@@ -75,3 +75,62 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+  # Runs the released action the way a consumer does: pinned, with the
+  # binary it downloads. It covers what the tests cannot, the action itself.
+  # updater moves the pins after each release, so its pull request is where a
+  # release that broke the action shows.
+  #
+  # Nothing is sent and no secret is needed: the credentials are placeholders
+  # with the right form, which is all a dry run and a validation look at.
+  released-action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dry run
+        id: dry-run
+        uses: bombfork/notifier@3c74a892494ad8b7d9d3d494ee2816f91cf8c441 # v0.1.0
+        with:
+          version: v0.1.0
+          channels: discord, email
+          discord-webhook-url: https://discord.com/api/webhooks/1/placeholder
+          smtp-host: smtp.example.com
+          email-from: CI <ci@example.com>
+          email-to: |
+            dev@example.com
+            ops@example.com
+          status: ${{ job.status }}
+          title: Dry run in ${{ github.repository }}
+          message: |
+            Nothing is sent.
+            A second line.
+          url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          dry-run: true
+      - name: Validate only
+        uses: bombfork/notifier@3c74a892494ad8b7d9d3d494ee2816f91cf8c441 # v0.1.0
+        with:
+          version: v0.1.0
+          channels: slack
+          slack-webhook-url: https://hooks.slack.com/services/T0/B0/placeholder
+          validate-only: true
+      - name: Validate without the input of the channel (fails on purpose)
+        id: missing
+        continue-on-error: true
+        uses: bombfork/notifier@3c74a892494ad8b7d9d3d494ee2816f91cf8c441 # v0.1.0
+        with:
+          version: v0.1.0
+          channels: discord
+          validate-only: true
+      - name: Check what the steps did
+        env:
+          MISSING: ${{ steps.missing.outcome }}
+          SENT: ${{ steps.dry-run.outputs.sent }}
+        run: |
+          if [[ "${MISSING}" != "failure" ]]; then
+            echo "::error::a channel without its webhook URL was accepted (outcome: ${MISSING})"
+            exit 1
+          fi
+          if [[ -n "${SENT}" ]]; then
+            echo "::error::a dry run reported channels as sent: ${SENT}"
+            exit 1
+          fi
