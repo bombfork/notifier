@@ -1,0 +1,63 @@
+[tools]
+go = "latest"
+golangci-lint = "latest"
+gotestsum = "latest"
+# Must match the package version in hk.pkl.
+hk = "2.18.0"
+pkl = "latest"
+
+[hooks]
+postinstall = "hk install --mise"
+
+[tasks."hooks:install"]
+description = "install the git hooks defined in hk.pkl"
+run = "hk install --mise"
+
+[tasks.build]
+description = "build the notifier binary"
+run = "go build -C cmd -o ../notifier"
+
+[tasks.format]
+description = "format"
+run = 'find . -name "*.go" -exec go fmt {} \;'
+
+[tasks.format-diff]
+description = "format git diff"
+run = 'git fetch origin && for f in $(git diff --name-only origin/main | grep .go); do [[ -f ${f} ]] && go fmt ${f} || echo "ignoring removed file ${f}"; done'
+
+[tasks.lint]
+description = "lint"
+run = "golangci-lint run"
+
+[tasks.test]
+description = "test"
+run = "gotestsum --format testname"
+
+[tasks.coverage]
+description = "Print a test coverage report"
+run = 'go test -coverprofile=coverage.out ./... >/dev/null 2>&1; go tool cover -func=coverage.out | grep -v "100.0%"; rm coverage.out'
+
+[tasks.check]
+description = "run format, lint, build, test"
+depends = ["format", "lint", "build", "test"]
+
+[tasks.ci]
+description = "run lint, build, test without modifying files"
+depends = ["lint", "build", "test"]
+
+[tasks."commits:check"]
+description = "check that commits follow Conventional Commits; pass a range after --, default origin/main..HEAD"
+run = "scripts/check-commits.sh"
+
+[tasks."commits:test"]
+description = "run the ci task on every commit; pass a range after --, default origin/main..HEAD"
+run = "scripts/test-commits.sh"
+
+[tasks.package]
+description = "build cross-platform release archives under dist/ (no release creation)"
+# Snapshot suffix mirrors goreleaser's --snapshot behavior: produces a
+# locally-installable build without claiming a real release version.
+run = '''
+version="$(grep -oE 'Version = "[^"]+"' internal/cli/root.go | cut -d'"' -f2)-snapshot"
+RELEASER_VERSION="$version" ./scripts/package.sh
+'''
