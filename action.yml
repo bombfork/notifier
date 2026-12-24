@@ -1,0 +1,203 @@
+name: notifier
+description: Send a notification from a workflow run to Discord, Slack or e-mail. Downloads the bombfork/notifier binary matching this action's version and runs it.
+author: bombfork
+
+inputs:
+  version:
+    description: |
+      Release tag of bombfork/notifier to run (e.g. "v0.3.0"). Required when the
+      workflow pins this action to a commit SHA: the action cannot find the tag
+      of a SHA at runtime, and the download URL of the binary is built from the
+      tag. When unset, the tag is taken from the ref the action was checked out
+      at, which only works when `uses:` references a tag.
+    required: false
+    default: ''
+  channels:
+    description: |
+      Channels to notify: `discord`, `email`, `slack`. Several are separated by
+      commas, spaces or line breaks. The inputs of every channel listed are
+      checked before anything is sent: when one channel cannot be used, nothing
+      is sent to the others.
+    required: true
+  title:
+    description: Title of the message, a single line. Optional when there is a message.
+    required: false
+    default: ''
+  message:
+    description: Body of the message. Optional when there is a title.
+    required: false
+    default: ''
+  status:
+    description: |
+      Status the message reports: `success`, `failure`, `warning`, `cancelled`
+      or `info`. It colors the message where the channel can. `job.status` has
+      the right form.
+    required: false
+    default: ''
+  url:
+    description: URL of what the message is about, such as the workflow run.
+    required: false
+    default: ''
+  validate-only:
+    description: |
+      Set to "true" to check the inputs of the channels and send nothing. Use
+      it at the start of a job, so that a missing secret fails the job at once
+      and not when its result is announced.
+    required: false
+    default: 'false'
+  dry-run:
+    description: Set to "true" to check the inputs and show the message without sending it.
+    required: false
+    default: 'false'
+
+  # One input per setting of a channel. The binary checks them: an input is
+  # only needed when its channel is listed in `channels`.
+  discord-webhook-url:
+    description: |
+      discord: URL of the webhook (https://discord.com/api/webhooks/<id>/<token>).
+      Required for this channel. Pass it from a secret.
+    required: false
+    default: ''
+  slack-webhook-url:
+    description: |
+      slack: URL of the incoming webhook (https://hooks.slack.com/services/...).
+      Required for this channel. Pass it from a secret.
+    required: false
+    default: ''
+  smtp-host:
+    description: 'email: host name of the SMTP server. Required for this channel.'
+    required: false
+    default: ''
+  smtp-port:
+    description: 'email: port of the SMTP server. Defaults to 587.'
+    required: false
+    default: ''
+  smtp-username:
+    description: 'email: user name for the SMTP server. Leave empty for a server without authentication.'
+    required: false
+    default: ''
+  smtp-password:
+    description: 'email: password for the SMTP server. Pass it from a secret.'
+    required: false
+    default: ''
+  smtp-tls:
+    description: |
+      email: how the connection is encrypted, "starttls" or "implicit". By
+      default, implicit on port 465 and starttls elsewhere. Nothing is sent
+      over a connection in clear.
+    required: false
+    default: ''
+  email-from:
+    description: 'email: address the e-mail is sent from. Required for this channel.'
+    required: false
+    default: ''
+  email-to:
+    description: 'email: addresses the e-mail is sent to, separated by commas or line breaks. Required for this channel.'
+    required: false
+    default: ''
+
+outputs:
+  sent:
+    description: Channels that took the message, one per line. Empty with `validate-only` or `dry-run`.
+    value: ${{ steps.run.outputs.sent }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve action version
+      id: version
+      shell: bash
+      env:
+        VERSION_INPUT: ${{ inputs.version }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        # The directory an action is checked out in is named after its ref.
+        # github.action_ref is not reliable inside composite actions.
+        ref="${VERSION_INPUT:-$(basename "${ACTION_PATH}")}"
+        if [[ ! "${ref}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+          echo "::error::notifier: cannot tell which release to run from '${ref}': set the version input, or reference the action by tag" >&2
+          exit 1
+        fi
+        echo "version=${ref}" >> "${GITHUB_OUTPUT}"
+
+    - name: Resolve platform
+      id: platform
+      shell: bash
+      run: |
+        set -euo pipefail
+        case "${RUNNER_OS}" in
+          Linux)   os=linux ;;
+          macOS)   os=darwin ;;
+          Windows) os=windows ;;
+          *) echo "::error::notifier: unsupported runner OS ${RUNNER_OS}" >&2; exit 1 ;;
+        esac
+        case "${RUNNER_ARCH}" in
+          X64)   arch=amd64 ;;
+          ARM64) arch=arm64 ;;
+          *) echo "::error::notifier: unsupported runner architecture ${RUNNER_ARCH}" >&2; exit 1 ;;
+        esac
+        echo "os=${os}" >> "${GITHUB_OUTPUT}"
+        echo "arch=${arch}" >> "${GITHUB_OUTPUT}"
+
+    - name: Restore notifier binary from cache
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ${{ runner.tool_cache }}/notifier/${{ steps.version.outputs.version }}
+        key: notifier-${{ steps.version.outputs.version }}-${{ steps.platform.outputs.os }}-${{ steps.platform.outputs.arch }}
+
+    - name: Download notifier binary
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+        OS: ${{ steps.platform.outputs.os }}
+        ARCH: ${{ steps.platform.outputs.arch }}
+        TOOL_CACHE: ${{ runner.tool_cache }}
+      run: |
+        set -euo pipefail
+        dest="${TOOL_CACHE}/notifier/${VERSION}"
+        archive="${RUNNER_TEMP}/notifier.tar.gz"
+        mkdir -p "${dest}"
+        url="https://github.com/bombfork/notifier/releases/download/${VERSION}/notifier_${OS}_${ARCH}.tar.gz"
+        echo "Downloading ${url}"
+        curl --fail --location --silent --show-error --output "${archive}" "${url}"
+        tar -xzf "${archive}" -C "${dest}"
+        rm -f "${archive}"
+
+    - name: Run notifier
+      id: run
+      shell: bash
+      env:
+        BIN_DIR: ${{ runner.tool_cache }}/notifier/${{ steps.version.outputs.version }}
+        CHANNELS: ${{ inputs.channels }}
+        TITLE: ${{ inputs.title }}
+        MESSAGE: ${{ inputs.message }}
+        STATUS: ${{ inputs.status }}
+        URL: ${{ inputs.url }}
+        VALIDATE_ONLY: ${{ inputs.validate-only }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        # The settings of the channels. Empty ones are checked by the binary,
+        # which knows the channels asked for: `required: true` does not fail a
+        # run when the caller passes an unset variable or secret.
+        NOTIFIER_DISCORD_WEBHOOK_URL: ${{ inputs.discord-webhook-url }}
+        NOTIFIER_SLACK_WEBHOOK_URL: ${{ inputs.slack-webhook-url }}
+        NOTIFIER_SMTP_HOST: ${{ inputs.smtp-host }}
+        NOTIFIER_SMTP_PORT: ${{ inputs.smtp-port }}
+        NOTIFIER_SMTP_USERNAME: ${{ inputs.smtp-username }}
+        NOTIFIER_SMTP_PASSWORD: ${{ inputs.smtp-password }}
+        NOTIFIER_SMTP_TLS: ${{ inputs.smtp-tls }}
+        NOTIFIER_EMAIL_FROM: ${{ inputs.email-from }}
+        NOTIFIER_EMAIL_TO: ${{ inputs.email-to }}
+      run: |
+        set -euo pipefail
+        if [[ "${VALIDATE_ONLY}" == "true" ]]; then
+          args=(validate "--channel=${CHANNELS}")
+        else
+          args=(send "--channel=${CHANNELS}" "--title=${TITLE}" "--message=${MESSAGE}" "--status=${STATUS}" "--url=${URL}")
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+        fi
+        "${BIN_DIR}/notifier" "${args[@]}"
