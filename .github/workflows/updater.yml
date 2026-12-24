@@ -1,0 +1,78 @@
+name: updater
+
+# Written by "updater generate" as a starting point: this file is yours.
+# Change the schedule, add steps after the action to announce what it did.
+# updater keeps the actions pinned here up to date, its own included.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Show what would be done without writing to GitHub'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '0 1 * * 6'
+  # Rebuilds the other updater pull requests when a dependency update lands,
+  # which they need where pull requests must be up to date to be merged.
+  # Remove this trigger and the condition of the job if that is not the case.
+  push:
+    branches: ["main"]
+
+# updater authenticates as a GitHub App, not with the workflow token.
+permissions:
+  contents: read
+
+jobs:
+  update:
+    # A push only counts when one of its commits is a dependency update:
+    # push triggers cannot filter on commit messages. In the JSON form of
+    # the messages, each one starts right after a double quote.
+    if: >-
+      ${{ github.event_name != 'push' ||
+          contains(toJSON(github.event.commits.*.message), '"deps(') }}
+    # The latest run replaces one still in progress on the same ref. This is
+    # set on the job, not on the workflow: a push that this job skips must
+    # not cancel a run that is doing something.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # updater drives mise and the tools it installs.
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5
+      - uses: bombfork/updater@6f4df8926bcbfbcb1dd31dbfa4b774dff15f04c0 # v0.9.0
+        id: updater
+        with:
+          version: v0.9.0
+          app-id: ${{ vars.MAINTENANCE_APP_ID }}
+          app-installation-id: ${{ vars.MAINTENANCE_APP_INST_ID }}
+          app-private-key: ${{ secrets.MAINTENANCE_APP_PEM }}
+          dry-run: ${{ inputs.dry_run || false }}
+      # steps.updater.outputs.opened holds the pull requests opened by this
+      # run, one URL per line, and is empty when there is none.
+
+      # notifier announces what updater did. It is built from this commit, not
+      # taken from a release: this repository runs what it is about to ship.
+      - name: Build notifier
+        if: ${{ !cancelled() }}
+        run: mise run build
+      - name: Announce the pull requests opened
+        if: ${{ steps.updater.outputs.opened != '' }}
+        env:
+          NOTIFIER_DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_TECH_WEBHOOK }}
+          OPENED: ${{ steps.updater.outputs.opened }}
+        run: |
+          ./notifier send --channel discord --status info \
+            --title "Dependency updates for ${GITHUB_REPOSITORY}" \
+            --message "${OPENED}"
+      - name: Announce a failure
+        if: ${{ failure() }}
+        env:
+          NOTIFIER_DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_TECH_WEBHOOK }}
+        run: |
+          ./notifier send --channel discord --status failure \
+            --title "updater failed in ${GITHUB_REPOSITORY}" \
+            --url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"

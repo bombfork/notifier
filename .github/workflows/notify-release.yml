@@ -1,0 +1,28 @@
+name: notify-release
+
+# Announces a published release. notifier is built from the released tag,
+# which is what the release event checks out.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: mise run build
+      - name: Announce the release
+        env:
+          NOTIFIER_DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_TECH_WEBHOOK }}
+          TAG: ${{ github.event.release.tag_name }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+        run: |
+          ./notifier send --channel discord --status success \
+            --title "${GITHUB_REPOSITORY} ${TAG} is released" \
+            --url "${RELEASE_URL}"
