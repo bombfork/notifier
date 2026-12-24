@@ -140,15 +140,31 @@ runs:
         echo "os=${os}" >> "${GITHUB_OUTPUT}"
         echo "arch=${arch}" >> "${GITHUB_OUTPUT}"
 
+    # A job often uses the action more than once: to check the inputs when it
+    # starts, to announce its result when it ends. The cache is only saved
+    # when the job is over, so within a job the binary is found where the
+    # first use left it.
+    - name: Look for the notifier binary
+      id: installed
+      shell: bash
+      env:
+        BIN_DIR: ${{ runner.tool_cache }}/notifier/${{ steps.version.outputs.version }}
+      run: |
+        set -euo pipefail
+        if [[ -x "${BIN_DIR}/notifier" || -x "${BIN_DIR}/notifier.exe" ]]; then
+          echo "found=true" >> "${GITHUB_OUTPUT}"
+        fi
+
     - name: Restore notifier binary from cache
       id: cache
+      if: steps.installed.outputs.found != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ${{ runner.tool_cache }}/notifier/${{ steps.version.outputs.version }}
         key: notifier-${{ steps.version.outputs.version }}-${{ steps.platform.outputs.os }}-${{ steps.platform.outputs.arch }}
 
     - name: Download notifier binary
-      if: steps.cache.outputs.cache-hit != 'true'
+      if: steps.installed.outputs.found != 'true' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         VERSION: ${{ steps.version.outputs.version }}
