@@ -4,7 +4,7 @@ A CLI and companion GitHub Action to send notifications from GitHub Actions work
 
 Sibling of [bombfork/releaser](https://github.com/bombfork/releaser) and [bombfork/updater](https://github.com/bombfork/updater), with the same shape: a single-binary CLI (`notifier`) and a composite action that downloads the released binary and runs it.
 
-> Early stage: three channels, Discord, Slack and e-mail. No release yet: the action works from the first one on.
+> Early stage: three channels, Discord, Slack and e-mail.
 
 ## Usage
 
@@ -90,6 +90,8 @@ The design is described in [docs/design](docs/design/README.md).
     title: ${{ github.workflow }} failed in ${{ github.repository }}
     url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 ```
+
+`<commit>` is the commit of the release: `git ls-remote https://github.com/bombfork/notifier v0.1.0` prints it. With the tag in the trailing comment and in `version`, [updater](https://github.com/bombfork/updater) moves all three to each new release. Referencing the tag instead, `bombfork/notifier@v0.1.0`, works without `version`.
 
 | Input | |
 |---|---|
