@@ -10,7 +10,7 @@ import (
 )
 
 // Version is set at build time via -ldflags "-X github.com/bombfork/notifier/internal/cli.Version=...".
-var Version = "0.1.1"
+var Version = "0.1.2"
 
 // environment is what the commands take from outside the process arguments.
 type environment struct {
