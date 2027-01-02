@@ -42,11 +42,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # updater drives mise and the tools it installs.
-      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5
-      - uses: bombfork/updater@c0854b87cf6e8f09f3a3090cfe7d4f01542857ae # v0.12.0
+      - uses: jdx/mise-action@bc30249b41c81d3b2b854c6d75811b645312ae9f # v5
+      - uses: bombfork/updater@82ba08f781e7840cf4fd89d47ffb4307c73fc88c # v0.12.1
         id: updater
         with:
-          version: v0.12.0
+          version: v0.12.1
           app-id: ${{ vars.MAINTENANCE_APP_ID }}
           app-installation-id: ${{ vars.MAINTENANCE_APP_INST_ID }}
           app-private-key: ${{ secrets.MAINTENANCE_APP_PEM }}
